@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SMM Panel – Firebase + Blogger</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- =================== 1. CSS (Modern Neon / Glass) =================== -->
+<style>
+:root{--primary:#4a90e2;--bg:#111;--card:#222;--text:#f1f1f1;--accent:#ff9d00;}
+body{margin:0;font-family:system-ui,Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);overflow-x:hidd
+en;}
+@media(max-width:600px){body{font-size:0.9rem;}}
+.hidden{display:none;}
+.screen{height:100vh;display:flex;align-items:center;justify-content:center;}
+#auth{display:flex;flex-direction:column;gap:1rem;width:90%;max-width:400px;background:var(--card);padding:2rem;borde
+r-radius:1rem;box-shadow:0 20px 40px rgba(0,0,0,0.5);}
+.card{background:rgba(255,255,255,0.05);backdrop-filter:blur(10px);border-radius:12px;padding:1.5rem;margin:0.5rem
+0;}
+label{display:block;font-size:0.9rem;margin-bottom:.3rem;}
+input{width:100%;padding:.6rem 1rem;border:1px solid
+#444;border-radius:6px;margin-bottom:.8rem;background:rgba(0,0,0,0.1);color:var(--text);}
+button{background:var(--primary);color:#fff;padding:.7rem
+1.5rem;border:none;border-radius:6px;cursor:pointer;transition:.2s;box-shadow:0 4px 6px rgba(0,0,0,0.3);}
+button:hover{background:#3c78d3;}
+.tab{display:flex;background:var(--card);overflow:hidden;border-radius:6px;margin:1rem 0;}
+.tab button{flex:1;padding:.8rem 1rem;border:none;background:transparent;color:var(--text);border-right:1px solid
+#333;}
+.tab button:last-child{border:none;}
+.tab button.active{background:var(--primary);color:#fff;}
+nav{background:var(--card);display:flex;justify-content:center;gap:1rem;padding:.5rem;flex-wrap:wrap;}
+nav button{background:var(--primary);color:#fff;border:none;border-radius:6px;padding:.5rem
+1rem;margin:.2rem;cursor:pointer;}
+nav button:hover{background:#3c78d3;}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));}
+.order {background:rgba(255,255,255,0.05);padding:1rem;border-radius:8px;margin-bottom:.5rem;}
+.order p{margin:0.2rem 0;}
+.admin-table{width:100%;border-collapse:collapse;background:rgba(255,255,255,0.05);border-radius:6px;overflow:hidden;
+}
+.admin-table th, .admin-table td {padding:.8rem;border-bottom:1px solid #333;}
+.admin-table th{background:rgba(255,255,255,0.08);}
+.cbtn{background:#4caf50;color:#fff;border:none;border-radius:4px;padding:.3rem .7rem;cursor:pointer;}
+.cbtn.danger{background:#f44336;}
+</style>
+
+<!-- =================== 2. Firebase CDN =================== -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<!-- =================== 3. Your Firebase Config =================== -->
+<script>
+const firebaseConfig = {
+apiKey: "AIzaSyCLjF4-dEnzE50aTGBuKTmnwHdzYXB1xdo",
+authDomain: "telebot-earning.firebaseapp.com",
+databaseURL: "https://telebot-earning-default-rtdb.firebaseio.com",
+projectId: "telebot-earning",
+storageBucket: "telebot-earning.firebasestorage.app",
+messagingSenderId: "631164111683",
+appId: "1:631164111683:web:8c16672a9401842f813df6"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+</script>
+</head>
+<body>
+<div id="auth" class="screen">
+<h2 id="auth-title">Login</h2>
+<div id="auth-form">
+<label for="email">Email</label><input id="email" type="email">
+<label for="pass">Password</label><input id="pass" type="password">
+<button id="auth-btn">Login</button>
+</div>
+<p id="auth-msg"></p>
+<button id="toggle-form" style="font-size:0.9rem;background:none;color:var(--accent);margin-top:1rem;">Create new
+account?</button>
+</div>
+
+<!-- =================== 4. Main app container =================== -->
+<div id="app" class="screen hidden">
+<nav>
+<button id="nav-home">Home</button>
+<button id="nav-orders">My Orders</button>
+<button id="nav-services">Services</button>
+<button id="nav-admin" class="hidden">Admin</button>
+<button id="nav-logout">Logout</button>
+</nav>
+<div id="main-view" style="padding:1rem;max-width:1200px;margin:auto;">
+<!-- Panels inserted here -->
+</div>
+</div>
+
+<!-- =================== 5. JS (Auth + UI + Firestore) =================== -->
+<script>
+// ---------- Helper Functions ----------
+const show = el=>{el.classList.remove('hidden');}
+const hide = el=>{el.classList.add('hidden');}
+const setMsg = (msg)=>{document.getElementById('auth-msg').textContent=msg;}
+const resetAuthForm = ()=>{document.getElementById('email').value='';document.getElementById('pass').value='';}
+
+// ---------- UI rendering ----------
+const renderHome = ()=>document.getElementById('main-view').innerHTML = '<h2>Welcome</h2><p>Use the navigation
+above to start placing orders.</p>'
+const renderServices = ()=>document.getElementById('main-view').innerHTML = `<h2>Services</h2><p>Coming soon – list
+of SMM services.</p>`
+const renderOrders = async ()=>{
+const user = auth.currentUser; if(!user)return;
+let html = '<h2>My Orders</h2>';
+const q = db.collection('orders').where('userId','==',user.uid);
+const snapshot = await q.get();
+if(snapshot.empty){html += '<p>No orders yet.</p>';}
+snapshot.forEach(doc=>{
+const d=doc.data(); const status = `<b>${d.status}</b>`;
+html += `<div class="order"><p>${d.service} × ${d.quantity} ${status} <br/>Link: <a href="${d.link}"
+target="_blank">${d.link}</a></p></div>`;
+});
+html += `<h3>Create New Order</h3>
+<label>Service: <input id="new-service" type="text"></label>
+<label>Quantity: <input id="new-qty" type="number" min="1" value="1"></label>
+<label>Link: <input id="new-link" type="text"></label>
+<button id="make-order">Place Order</button>`;
+document.getElementById('main-view').innerHTML = html;
+document.getElementById('make-order').onclick = async ()=>{
+const svc=document.getElementById('new-service').value;
+const qty=parseInt(document.getElementById('new-qty').value) || 1;
+const link=document.getElementById('new-link').value;
+if(!svc||!link){alert('Fill all fields');return;}
+await db.collection('orders').add({
+userId:user.uid,
+service:svc,
+quantity:qty,
+link,
+price:0, // placeholder – replace with price calculation
+status:'pending',
+createdAt:firebase.firestore.FieldValue.serverTimestamp()
+});
+alert('Order created!');
+renderOrders();
+};
+}
+const renderAdmin = async ()=>{
+const htmlHeader=`<h2>Admin Dashboard</h2><button id="export-csv" class="cbtn">Export CSV</button> <div
+id="filters"><label>Filter status:<select id="status-filter"><option value="">All</option><option>pending</option><op
+tion>processing</option><option>completed</option><option>cancelled</option></select></label></div>`;
+const tableHeader=`<table
+class="admin-table"><tr><th>User</th><th>Service</th><th>Qty</th><th>Link</th><th>Status</th><th>Action</th></tr>`;
+const container=document.getElementById('main-view'); // keep same container
+container.innerHTML=htmlHeader+tableHeader;
+const fetchData=async ()=>{ // fetch with filter
+let q=db.collection('orders');
+const status=document.getElementById('status-filter').value;
+if(status) q = q.where('status','==',status);
+const snap=await q.get();
+let rows='';
+for(const doc of snap.docs){
+const d=doc.data();
+const statusBadg=`<span class='badge'>${d.status}</span>`;
+rows+=`<tr><td>${d.userId}</td><td>${d.service}</td><td>${d.quantity}</td>
+<td><a href="${d.link}" target="_blank">link</a></td><td>${d.status}</td>
+<td><button class='cbtn' onclick="updtSt('${doc.id}')">Update</button></td></tr>`;
+}
+container.innerHTML += rows + '</table>';
+};
+fetchData();
+document.getElementById('status-filter').onchange=fetchData;
+document.getElementById('export-csv').onclick=async ()=>{
+const snap=await db.collection('orders').get(); // simple export of all
+let csv='User,Service,Qty,Link,Status,Created\n';
+snap.forEach(doc=>{
+const d=doc.data();
+csv+=`${d.userId},${d.service},${d.quantity},${d.link},${d.status},${d.createdAt.toDate()}\n`;
+});
+const blob=new Blob([csv],{type:'text/csv'});
+const link=document.createElement('a');
+link.href=URL.createObjectURL(blob);
+link.download='orders.csv';
+link.click();
+};
+}
+window.updtSt= async (id)=>{
+const status=prompt('Enter new status (pending/processing/completed/cancelled):');
+if(!status)return;
+await db.collection('orders').doc(id).update({status});
+alert('Order updated.');
+renderAdmin();
+};
+
+// ---------- Auth / Role logic ----------
+auth.onAuthStateChanged(async user=>{
+if(user){
+// fetch user role from Firestore
+const snap=await db.collection('users').doc(user.uid).get();
+const role=snap.exists?(snap.data().role || 'user'):'user';
+document.getElementById('nav-admin').classList.toggle('hidden',role!=='admin');
+hide(document.getElementById('auth'));
+show(document.getElementById('app'));
+renderHome(); // default home
+} else {
+hide(document.getElementById('app'));
+show(document.getElementById('auth'));
+resetAuthForm();
+document.getElementById('auth-title').textContent='Login';
+document.getElementById('auth-btn').textContent='Login';
+document.getElementById('toggle-form').textContent='Create new account?';
+}
+});
+
+// ---------- Auth buttons ----------
+document.getElementById('auth-btn').onclick=async ()=>{
+const email=document.getElementById('email').value;
+const pass=document.getElementById('pass').value;
+const title=document.getElementById('auth-title').textContent;
+try{
+if(title==='Login'){
+await auth.signInWithEmailAndPassword(email,pass);
+setMsg('Logged in.');
+}else{
+await auth.createUserWithEmailAndPassword(email,pass);
+// auto-create user doc
+await db.collection('users').doc(auth.currentUser.uid).set({
+name:email.split('@')[0],
+email,
+role:'user',
+createdAt:firebase.firestore.FieldValue.serverTimestamp()
+});
+setMsg('Account created.');
+}
+}catch(err){setMsg(err.message);}
+};
+document.getElementById('toggle-form').onclick=()=>{ // switch between login/register
+const title=document.getElementById('auth-title').textContent;
+if(title==='Login'){
+document.getElementById('auth-title').textContent='Register';
+document.getElementById('auth-btn').textContent='Register';
+document.getElementById('toggle-form').textContent='Back to login';
+}else{
+document.getElementById('auth-title').textContent='Login';
+document.getElementById('auth-btn').textContent='Login';
+document.getElementById('toggle-form').textContent='Create new account?';
+}
+setMsg('');
+resetAuthForm();
+};
+document.getElementById('nav-logout').onclick=()=>auth.signOut();
+
+// ---------- Navigation ----------
+document.getElementById('nav-home').onclick=renderHome;
+document.getElementById('nav-orders').onclick=renderOrders;
+document.getElementById('nav-services').onclick=renderServices;
+document.getElementById('nav-admin').onclick=renderAdmin;
+</script>
+</body>
+</html>
+
+---
+3️⃣ 📜 Firestore Security Rules (copy‑paste into the Firebase console – Firestore Rules tab)
+
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+
+// Protect all documents – only signed‑in users
+match /{document=**} {
+allow read, write: if request.auth != null;
+}
+
+// Users document – only the user can read/write their own doc
+match /users/{uid} {
+allow read, write: if request.auth.uid == uid;
+// Admins can read/write everyone’s doc
+allow read, write: if getUserRole(request.auth.uid) == 'admin';
+}
+
+// Orders – only the owner can read, admin can read all
+match /orders/{orderId} {
+allow read: if request.auth.uid == resource.data.userId || getUserRole(request.auth.uid) == 'admin';
+allow write: if request.auth.uid == resource.data.userId || // user updates status only on own orders
+(request.resource.data.status in ['pending','processing','completed','cancelled'] &&
+getUserRole(request.auth.uid) == 'admin'); // admins can update status
+}
+
+function getUserRole(uid){
+return get(/databases/$(database)/documents/users/$(uid)).data.role;
+}
+}
+}
